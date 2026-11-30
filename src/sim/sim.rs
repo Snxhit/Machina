@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use super::element::{Cell, ElementType};
 use super::grid::WorldGrid;
 
-const HEAT_ABS_INDEX: [f32; 6] = [0.0, 0.3, 0.9, 0.0, 0.5, 0.0];
+const HEAT_ABS_INDEX: [f32; 7] = [0.0, 0.3, 0.9, 0.0, 0.5, 0.0, 0.3];
 const MAX_TEMP: f32 = 1000.0;
 const FIRE_RADIATE: f32 = 4.0;
 const WATER_EVAP_TEMP: f32 = 100.0;
@@ -44,7 +44,7 @@ impl Simulation {
                 if y > self.grid.height - 20 || (x > 80 && x < 220 && y > 80 && y < 100) {
                     self.grid.current_frame[idx] = Cell {
                         element_type: ElementType::Sand,
-                        color: [194, 177, 128, 255],
+                        color: ElementType::Sand.color(),
                         vel_y: 0.0,
                         temp: 25.0,
                     };
@@ -67,13 +67,7 @@ impl Simulation {
             let idx = self.grid.get_index(x, y);
 
             if self.grid.current_frame[idx].element_type == ElementType::Empty {
-                let color = match element {
-                    ElementType::Sand => [194, 177, 128, 255],
-                    ElementType::Water => [14, 135, 204, 255],
-                    ElementType::Wall => [110, 110, 110, 255],
-                    ElementType::Fire => [247, 55, 24, 255],
-                    _ => [0, 0, 0, 255],
-                };
+               let color = element.color();
 
                 let temp = match element {
                     ElementType::Fire => 1000.0,
@@ -371,6 +365,10 @@ impl Simulation {
                     }
 
                     ElementType::Steam => {
+                        self.grid.next_frame[current_idx] = cell;
+                    }
+
+                    ElementType::Oil => {
                         self.grid.next_frame[current_idx] = cell;
                     }
 

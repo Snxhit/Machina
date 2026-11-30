@@ -6,6 +6,46 @@ pub enum ElementType {
     Steam,
     Wall,
     Fire,
+    Oil,
+}
+
+impl ElementType {
+    pub fn color(self) -> [u8; 4] {
+        match self {
+            Self::Empty => [0, 0, 0, 255],
+            Self::Sand => [194, 177, 128, 255],
+            Self::Water => [14, 135, 204, 255],
+            Self::Steam => [232, 239, 239, 255],
+            Self::Wall => [110, 110, 110, 255],
+            Self::Fire => [247, 55, 24, 255],
+            Self::Oil => [120, 82, 30, 255],
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Empty => "ERASE",
+            Self::Sand => "SAND",
+            Self::Water => "WATER",
+            Self::Steam => "STEAM",
+            Self::Wall => "WALL",
+            Self::Fire => "FIRE",
+            Self::Oil => "OIL",
+        }
+    }
+
+    pub fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Empty),
+            1 => Some(Self::Sand),
+            2 => Some(Self::Water),
+            3 => Some(Self::Steam),
+            4 => Some(Self::Wall),
+            5 => Some(Self::Fire),
+            6 => Some(Self::Oil),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
