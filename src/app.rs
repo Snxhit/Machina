@@ -2,7 +2,7 @@ use std::sync::Arc;
 use pixels::{Pixels, SurfaceTexture};
 use winit::{application::ApplicationHandler, event::WindowEvent, event_loop::{self, ActiveEventLoop}, window::{self, Window}};
 
-use crate::sim::sim::{self, Simulation};
+use crate::sim::{element::ElementType, sim::{self, Simulation}};
 use crate::ui::{UIState, render_ui};
 
 pub struct App {
@@ -130,6 +130,9 @@ impl ApplicationHandler for App {
                         brush_color: [100, 100, 100, 255],
                         is_paused: sim.paused,
                         debug: sim.debug,
+                        brush_menu_open: false,
+                        selected_brush: ElementType::Empty,
+                        hover: crate::ui::UiHit::None,
                     };
 
                     render_ui(frame, sim.grid.width as usize, sim.grid.height as usize, &state);

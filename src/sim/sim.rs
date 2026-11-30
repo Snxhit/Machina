@@ -66,8 +66,8 @@ impl Simulation {
         if x < self.grid.width && y < self.grid.height {
             let idx = self.grid.get_index(x, y);
 
-            if self.grid.current_frame[idx].element_type == ElementType::Empty {
-               let color = element.color();
+            if element == ElementType::Empty || self.grid.current_frame[idx].element_type == ElementType::Empty {
+                let color = element.color();
 
                 let temp = match element {
                     ElementType::Fire => 1000.0,
@@ -84,6 +84,23 @@ impl Simulation {
 
                 self.grid.current_frame[idx] = cell;
                 self.grid.next_frame[idx] = cell;
+            }
+        }
+    }
+
+    pub fn spawn_brush(&mut self, cx: u32, cy: u32, size: u32, element: ElementType) {
+        let radius = (size / 2) as i32;
+
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                let x = cx as i32 + dx;
+                let y = cy as i32 + dy;
+
+                if x < 0 || y < 0 || x >= self.grid.width as i32 || y >= self.grid.height as i32 {
+                    continue;
+                }
+
+                self.spawn_pixel(x as u32, y as u32, element);
             }
         }
     }
