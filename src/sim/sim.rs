@@ -270,95 +270,7 @@ impl Simulation {
                     },
 
                     ElementType::Water => {
-                        if self.grid.current_frame[current_idx].temp > 100.0 {
-                            self.grid.next_frame[current_idx] = Cell { element_type: ElementType::Steam, color: [232, 239, 239, 255], vel_y: 0.0, temp: 100.0 };
-                            continue;
-                        }
-
-                        let mut moved = false;
-
-                        if y + 1 < height {
-                            let down_idx = self.grid.get_index(x, y + 1);
-                            if self.grid.next_frame[down_idx].element_type == ElementType::Empty {
-                                self.grid.next_frame[down_idx] = cell;
-                                moved = true;
-                            }
-                        }
-
-                        if !moved && y + 1 < height {
-                            let left_first = ((x + y) % 2 == 0);
-                            let diagonals = if left_first { [x.checked_sub(1), Some(x + 1)] } else { [Some(x + 1), x.checked_sub(1)] };
-
-                            for target_x in diagonals {
-                                if let Some(nx) = target_x {
-                                    if nx < width {
-                                        let diag_idx = self.grid.get_index(nx, y + 1);
-                                        let down_idx = self.grid.get_index(nx, y);
-                                        if self.grid.current_frame[diag_idx].element_type == ElementType::Empty && self.grid.current_frame[down_idx].element_type == ElementType::Empty
-                                            && self.grid.next_frame[diag_idx].element_type == ElementType::Empty && self.grid.next_frame[down_idx].element_type == ElementType::Empty {
-                                            self.grid.next_frame[diag_idx] = cell;
-                                            moved = true;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        let down_idx = self.grid.get_index(x, y + 1);
-                        let supported = y + 1 >= height
-                            || self.grid.next_frame[down_idx].element_type != ElementType::Empty;
-
-                        if !moved && supported {
-                            let left_first = ((x + y) % 2 == 0);
-                            let directions = if left_first { [-1, 1] } else { [1, -1] };
-
-                            let disp_rate = 5;
-
-                            for dx in directions {
-                                for i in 1..=disp_rate {
-                                    let target_x = (x as i32) + (dx * i);
-
-                                    if target_x < 0 || target_x >= (width as i32) {
-                                        break;
-                                    }
-
-                                    let nx = target_x as u32;
-                                    let check_idx = self.grid.get_index(nx, y);
-
-                                    if self.grid.current_frame[check_idx].element_type != ElementType::Empty {
-                                        break;
-                                    }
-
-                                    if self.grid.next_frame[check_idx].element_type != ElementType::Empty {
-                                        continue;
-                                    }
-
-                                    if y + 1 < height {
-                                        let down_check_idx = self.grid.get_index(nx, y + 1);
-                                        if self.grid.current_frame[down_check_idx].element_type == ElementType::Empty
-                                            && self.grid.next_frame[down_check_idx].element_type == ElementType::Empty {
-                                            self.grid.next_frame[check_idx] = cell;
-                                            moved = true;
-                                            break;
-                                        }
-                                    }
-
-                                    if i == disp_rate || (nx == 0 || nx == width - 1) {
-                                        self.grid.next_frame[check_idx] = cell;
-                                        moved = true;
-                                        break;
-                                    }
-                                }
-                                if moved { break; }
-                            }
-                        }
-
-                        if !moved {
-                            if self.grid.next_frame[current_idx].element_type == ElementType::Empty {
-                                self.grid.next_frame[current_idx] = cell;
-                            }
-                        }
+                        self.step_liquid(x, y, cell, 5);
                     }
 
                     ElementType::Wall => {
@@ -422,11 +334,38 @@ impl Simulation {
                     }
 
                     ElementType::Steam => {
-                        self.grid.next_frame[current_idx] = cell;
+                        let mut moved = false;
+                        if let Some(up_y) = y.checked_sub(1) {
+                            self.rng_state ^= self.rng_state << 13;
+                            self.rng_state ^= self.rng_state >> 7;
+                            self.rng_state ^= self.rng_state << 17;
+
+                            let choice = self.rng_state % 3;
+                            let left = x.checked_sub(1);
+                            let right = x.checked_add(1).filter(|&v| v < width);
+                            let target = match choice {
+                                0 => Some((x, up_y)),
+                                1 => left.map(|nx| (nx, up_y)),
+                                _ => right.map(|nx| (nx, up_y)),
+                            };
+
+                            if let Some((tx, ty)) = target {
+                                let target_idx = self.grid.get_index(tx, ty);
+                                if self.grid.current_frame[target_idx].element_type == ElementType::Empty && self.grid.next_frame[target_idx].element_type == ElementType::Empty {
+                                    self.grid.next_frame[current_idx] = Cell::empty();
+                                    self.grid.next_frame[target_idx] = cell;
+                                    moved = true;
+                                }
+                            }
+                        }
+
+                        if !moved {
+                            self.grid.next_frame[current_idx] = cell;
+                        }
                     }
 
                     ElementType::Oil => {
-                        self.grid.next_frame[current_idx] = cell;
+                        self.step_liquid(x, y, cell, 3);
                     }
 
                     _ => {},
@@ -436,6 +375,76 @@ impl Simulation {
 
         self.apply_heat();
         self.grid.swap_buffers();
+    }
+
+    fn step_liquid(&mut self, x: u32, y: u32, cell: Cell, disp_rate: u32) -> bool {
+        let width = self.grid.width;
+        let height = self.grid.height;
+        let current_idx = self.grid.get_index(x, y);
+
+        if y + 1 < height {
+            let down_idx = self.grid.get_index(x, y + 1);
+            if self.grid.next_frame[down_idx].element_type == ElementType::Empty {
+                self.grid.next_frame[down_idx] = cell;
+                return true;
+            }
+
+            let left_first = (x + y) % 2 == 0;
+            let diagonals = if left_first {
+                [x.checked_sub(1), Some(x + 1)]
+            } else {
+                [Some(x + 1), x.checked_sub(1)]
+            };
+
+            for nx in diagonals.into_iter().flatten() {
+                if nx >= width {
+                    continue;
+                }
+                let diag_idx = self.grid.get_index(nx, y + 1);
+                let side_idx = self.grid.get_index(nx, y);
+                if self.grid.current_frame[diag_idx].element_type == ElementType::Empty && self.grid.current_frame[side_idx].element_type == ElementType::Empty && self.grid.current_frame[diag_idx].element_type == ElementType::Empty && self.grid.current_frame[side_idx].element_type == ElementType::Empty {
+                    self.grid.next_frame[diag_idx] = cell;
+                    return true;
+                }
+            }
+
+            let supported = self.grid.next_frame[down_idx].element_type != ElementType::Empty;
+            if supported {
+                let directions: [i32; 2] = if left_first { [-1, 1] } else { [1, -1] };
+                for dx in directions {
+                    for i in 1..=disp_rate as i32 {
+                        let target_x = x as i32 + dx * i;
+                        if target_x < 0 || target_x >= width as i32 {
+                            break;
+                        }
+                        let nx = target_x as u32;
+                        let side_idx = self.grid.get_index(nx, y);
+                        if self.grid.current_frame[side_idx].element_type != ElementType::Empty {
+                            break;
+                        }
+                        if self.grid.next_frame[side_idx].element_type != ElementType::Empty {
+                            continue;
+                        }
+                        if y + 1 < height {
+                            let below_idx = self.grid.get_index(nx, y + 1);
+                            if self.grid.current_frame[below_idx].element_type == ElementType::Empty && self.grid.next_frame[below_idx].element_type == ElementType::Empty {
+                                self.grid.next_frame[side_idx] = cell;
+                                return true;
+                            }
+                        }
+                        if i == disp_rate as i32 || nx == 0 || nx == width - 1 {
+                            self.grid.next_frame[side_idx] = cell;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if self.grid.next_frame[current_idx].element_type == ElementType::Empty {
+            self.grid.next_frame[current_idx] = cell;
+        }
+        false
     }
 
     fn apply_heat(&mut self) {
