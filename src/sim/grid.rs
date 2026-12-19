@@ -5,16 +5,18 @@ pub struct WorldGrid {
     pub height: u32,
     pub current_frame: Vec<Cell>,
     pub next_frame: Vec<Cell>,
+    pub heat: Vec<f32>,
 }
 
 impl WorldGrid {
     pub fn new(width: u32, height: u32) -> Self {
-        let size = (width * height) as usize;
+        let size = (width as usize) * (height as usize);
         Self {
             width,
             height,
             current_frame: vec![Cell::empty(); size],
             next_frame: vec![Cell::empty(); size],
+            heat: vec![0.0; size],
         }
     }
 
@@ -25,7 +27,6 @@ impl WorldGrid {
 
     pub fn swap_buffers(&mut self) {
         std::mem::swap(&mut self.current_frame, &mut self.next_frame);
-
         self.next_frame.copy_from_slice(&self.current_frame);
     }
 }
