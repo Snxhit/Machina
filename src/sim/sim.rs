@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 use super::element::{Cell, ElementType};
 use super::grid::WorldGrid;
 
+pub const FIXED_DT: f32 = 1.0 / 60.0;
+const MAX_STEPS_PER_FRAME: u32 = 5;
 const HEAT_ABS_INDEX: [f32; 7] = [0.0, 0.3, 0.9, 0.0, 0.5, 0.0, 0.3];
 const MAX_TEMP: f32 = 1000.0;
 const FIRE_RADIATE: f32 = 4.0;
@@ -23,6 +25,7 @@ pub struct Simulation {
     pub rng_state: u64,
     pub paused: bool,
     pub debug: Debug,
+    accumulator: f32,
 }
 
 impl Simulation {
@@ -32,7 +35,7 @@ impl Simulation {
         let raw_output_buffer = vec![0; (width * height * 4) as usize];
 
         let mut debug = Debug { start_time: Instant::now(), last_frame: Instant::now(), frame_num: 0, elapsed_secs: 0.0, fps: 0.0 };
-        let mut sim = Self { grid, raw_output_buffer, rng_state: 0x9E3779B97F4A7C15, paused: false, debug };
+        let mut sim = Self { grid, raw_output_buffer, rng_state: 0x9E3779B97F4A7C15, paused: false, debug, accumulator: 0.0 };
         sim.gen_demo();
         sim
     }
@@ -106,43 +109,50 @@ impl Simulation {
     }
 
     fn adv_debug(&mut self, output: bool) {
-        self.debug.frame_num += 1;
-
-        let elapsed: Duration = self.debug.start_time.elapsed();
-        let elapsed_secs: f32 = elapsed.as_secs_f32();
-
         let now = Instant::now();
-        let delta: Duration = now.duration_since(self.debug.last_frame);
-        let dt: f32 = delta.as_secs_f32();
+        let dt = now.duration_since(self.debug.last_frame).as_secs_f32();
         self.debug.last_frame = now;
 
-        // faulty? why it keep increasing?
-        //let fps = self.debug.frame_num as f32 / elapsed_secs;
-        let fps = if dt > 0.0 { 1.0 / dt } else { 0.0 };
+        self.debug.frame_num += 1;
+        self.debug.elapsed_secs = self.debug.start_time.elapsed().as_secs_f32();
 
-        self.debug.elapsed_secs = elapsed_secs;
-        
-        if fps > 55.0 && fps < 65.0 {
-            self.debug.fps = 60.0;
-        } else {
-            self.debug.fps = fps;
-        }
-
-        if output {
-            println!("Frame: {} | Time: {:.2}s | Delta: {:.4}s | {:.1} FPS", self.debug.frame_num, elapsed_secs, dt, fps);
+        if dt > 0.0 && dt < 0.25 {
+            let instant = 1.0 / dt;
+            self.debug.fps = if self.debug.fps == 0.0 {
+                instant
+            } else {
+                self.debug.fps * 0.9 + instant * 0.1
+            }
         }
     }
 
-    pub fn step(&mut self) {
+    pub fn advance(&mut self, frame_dt: f32) {
         self.adv_debug(false);
+
+        if self.paused {
+            self.accumulator = 0.0;
+            return;
+        }
+
+        self.accumulator += frame_dt.min(0.25);
+
+        let mut steps = 0;
+        while self.accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME {
+            self.tick();
+            self.accumulator -= FIXED_DT;
+            steps += 1;
+        }
+
+        if steps == MAX_STEPS_PER_FRAME {
+            self.accumulator = self.accumulator.min(FIXED_DT);
+        }
+
+        self.update_raw_buffer();
+    }
+
+    pub fn tick(&mut self) {
         let width = self.grid.width;
         let height = self.grid.height;
-
-        if !self.paused {
-            for cell in self.grid.next_frame.iter_mut() {
-                *cell = Cell::empty();
-            }
-        }
 
         for y in (0..height).rev() {
             if self.paused { break; }
@@ -395,6 +405,5 @@ impl Simulation {
         }
 
         self.grid.swap_buffers();
-        self.update_raw_buffer();
     }
 }

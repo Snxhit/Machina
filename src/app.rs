@@ -1,10 +1,11 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::{Duration, Instant}};
 use pixels::{Pixels, SurfaceTexture};
 use winit::{application::ApplicationHandler, event::{MouseButton, WindowEvent}, event_loop::{self, ActiveEventLoop}, keyboard::{KeyCode, PhysicalKey::{self, Code}}, window::{self, Window}};
 
 use crate::{sim::{element::ElementType, sim::{self, Simulation}}, ui::{UiHit, hit_test, is_over_ui, layout, menu_rect}};
 use crate::ui::{UIState, render_ui};
 
+const FRAME_DT: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const SIM_W: usize = 320;
 const SIM_H: usize = 180;
 const MIN_BRUSH: u32 = 1;
@@ -20,6 +21,8 @@ pub struct App {
     brush_menu_open: bool,
     hover: UiHit,
     brush_size: u32,
+    last_redraw: Instant,
+    next_redraw: Instant,
 }
 
 impl App {
@@ -34,6 +37,8 @@ impl App {
             brush_menu_open: false,
             hover: UiHit::None,
             brush_size: 1,
+            last_redraw: Instant::now(),
+            next_redraw: Instant::now(),
         }
     }
 
@@ -181,6 +186,10 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
+                let now = Instant::now();
+                let frame_dt = now.duration_since(self.last_redraw).as_secs_f32();
+                self.last_redraw = now;              
+
                 let paint_pos = self.buffer_pos();               
 
                 if let (Some(window), Some(sim), Some(pixels)) = (&self.window, &mut self.sim, &mut self.pixels) {
@@ -195,7 +204,7 @@ impl ApplicationHandler for App {
                         }
                     }
 
-                    sim.step();
+                    sim.advance(frame_dt);
 
                     let frame = pixels.frame_mut();
                     frame.copy_from_slice(&sim.raw_output_buffer);
@@ -212,13 +221,12 @@ impl ApplicationHandler for App {
 
                     render_ui(frame, sim.grid.width as usize, sim.grid.height as usize, &state);
 
+                    window.pre_present_notify();
                     if let Err(err) = pixels.render() {
                         println!("Graphics rendering error: {:?}", err);
                         event_loop.exit();
                         return;
                     }
-
-                    window.pre_present_notify();
                 }
             }
             _ => {}, 
@@ -226,8 +234,14 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(window) = &self.window {
-            window.request_redraw();
+        let now = Instant::now();
+        if now >= self.next_redraw {
+            self.next_redraw = now + FRAME_DT;
+            if let Some(window) = &self.window {
+                window.request_redraw();
+            }
         }
+        event_loop.set_control_flow(event_loop::ControlFlow::WaitUntil(self.next_redraw));
     }
+
 }
