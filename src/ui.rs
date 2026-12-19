@@ -61,7 +61,7 @@ pub fn layout(width: usize) -> UiLayout {
         size_down: Rect::new(68, 1, 12, 10),
         size_label: Rect::new(82, 1, 18, 10),
         size_up: Rect::new(102, 1, 12, 10),
-        pause_play: Rect::new(width.saturating_sub(14), 1, 12, 10),
+        pause_play: Rect::new(width.saturating_sub(16), 1, 14, 10),
         title_x: width.saturating_sub(7 * CHAR_W) / 2
     }
 }
@@ -161,7 +161,7 @@ pub fn render_ui(frame: &mut [u8], width: usize, height: usize, state: &UIState)
         ([200, 200, 200, 255], [240, 240, 240, 255])
     };
 
-    draw_button(frame, width, height, l.pause_play, accent, state.hover == UiHit::PausePlay, state.is_paused);
+    draw_button(frame, width, height, l.pause_play, [0, 0, 0, 0], state.hover == UiHit::PausePlay, state.is_paused);
 
     if state.is_paused {
         draw_play_icon(frame, width, height, l.pause_play, icon_color);
@@ -217,24 +217,24 @@ fn draw_button(frame: &mut [u8], width: usize, height: usize, r: Rect, accent: [
 }
 
 fn draw_pause_icon(frame: &mut [u8], width: usize, height: usize, r: Rect, color: [u8; 4]) {
-    let x0 = r.x + r.w / 2 - 3;
-    let y0 = r.y + 3;
-    for y in y0..(y0 + 5) {
+    let x0 = r.x + r.w / 2 - 4;
+    let y0 = r.y + 2;
+    for y in y0..(y0 + 6) {
         set_pixel(frame, width, height, x0, y, color);
         set_pixel(frame, width, height, x0 + 1, y, color);
-        set_pixel(frame, width, height, x0 + 4, y, color);
         set_pixel(frame, width, height, x0 + 5, y, color);
+        set_pixel(frame, width, height, x0 + 6, y, color);
     }
 }
 
 fn draw_play_icon(frame: &mut [u8], width: usize, height: usize, r: Rect, color: [u8; 4]) {
     let x0 = r.x + r.w / 2 - 2;
-    let y0 = r.y + 3;
-    for row in 0..5usize {
+    let y0 = r.y + 2;
+    for row in 0..6usize {
         let cols = match row {
-            0 | 4 => 1,
-            1 | 3 => 3,
-            _ => 4,
+            0 | 5 => 1,
+            1 | 4 => 3,
+            _ => 5,
         };
         for col in 0..cols {
             set_pixel(frame, width, height, x0 + col, y0 + row, color);
