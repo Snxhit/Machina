@@ -6,9 +6,55 @@ use super::grid::WorldGrid;
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 const MAX_STEPS_PER_FRAME: u32 = 5;
 const HEAT_ABS_INDEX: [f32; 7] = [0.0, 0.3, 0.9, 0.0, 0.5, 0.0, 0.3];
-const MAX_TEMP: f32 = 1000.0;
 const FIRE_RADIATE: f32 = 4.0;
-const WATER_EVAP_TEMP: f32 = 100.0;
+
+#[derive(Clone, Copy)]
+pub struct HeatConfig {
+    pub ambient_temp: f32,
+    pub max_temp: f32,
+    pub fire_spawn_temp: f32,
+    pub fire_min_temp: f32,
+    pub fire_cool_rate: f32,
+    pub fire_radiation: f32,
+    pub ignition_temp: f32,
+    pub water_evap_temp: f32,
+    pub steam_temp: f32,
+    pub steam_condense_temp: f32,
+    pub cooling_factor: f32,
+}
+
+impl Default for HeatConfig {
+    fn default() -> Self {
+        Self {
+            ambient_temp: 25.0,
+            max_temp: 1000.0,
+            fire_spawn_temp: 900.0,
+            fire_min_temp: 40.0,
+            fire_cool_rate: 6.0,
+            fire_radiation: 24.0,
+            ignition_temp: 100.0,
+            water_evap_temp: 100.0,
+            steam_temp: 110.0,
+            steam_condense_temp: 95.0,
+            cooling_factor: 0.96,
+        }
+    }
+}
+
+impl HeatConfig {
+    #[inline(always)]
+    pub fn absorption(&self, element: ElementType) -> f32 {
+        match element {
+            ElementType::Empty => 0.15,
+            ElementType::Sand => 0.05,
+            ElementType::Water => 0.9,
+            ElementType::Steam => 0.1,
+            ElementType::Wall => 0.25,
+            ElementType::Fire => 0.5,
+            ElementType::Oil => 0.8,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Debug {
@@ -25,6 +71,7 @@ pub struct Simulation {
     pub rng_state: u64,
     pub paused: bool,
     pub debug: Debug,
+    pub heat: HeatConfig,
     accumulator: f32,
 }
 
@@ -35,7 +82,7 @@ impl Simulation {
         let raw_output_buffer = vec![0; (width * height * 4) as usize];
 
         let mut debug = Debug { start_time: Instant::now(), last_frame: Instant::now(), frame_num: 0, elapsed_secs: 0.0, fps: 0.0 };
-        let mut sim = Self { grid, raw_output_buffer, rng_state: 0x9E3779B97F4A7C15, paused: false, debug, accumulator: 0.0 };
+        let mut sim = Self { grid, raw_output_buffer, rng_state: 0x9E3779B97F4A7C15, paused: false, debug, heat: HeatConfig::default(), accumulator: 0.0 };
         sim.gen_demo();
         sim
     }
@@ -49,7 +96,7 @@ impl Simulation {
                         element_type: ElementType::Sand,
                         color: ElementType::Sand.color(),
                         vel_y: 0.0,
-                        temp: 25.0,
+                        temp: self.heat.ambient_temp,
                     };
                 }
             }
@@ -73,9 +120,9 @@ impl Simulation {
                 let color = element.color();
 
                 let temp = match element {
-                    ElementType::Fire => 1000.0,
-                    ElementType::Steam => 100.0,
-                    _ => 25.0,
+                    ElementType::Fire => self.heat.fire_spawn_temp,
+                    ElementType::Steam => self.heat.steam_temp,
+                    _ => self.heat.ambient_temp,
                 };
 
                 let cell = Cell {
@@ -157,6 +204,7 @@ impl Simulation {
         for cell in self.grid.next_frame.iter_mut() {
             *cell = Cell::empty();
         }
+        self.grid.heat.fill(0.0);
 
         for y in (0..height).rev() {
             let left_to_right = y % 2 == 0;
@@ -408,5 +456,57 @@ impl Simulation {
         }
 
         self.grid.swap_buffers();
+    }
+
+    fn apply_heat(&mut self) {
+        let cfg = self.heat;
+
+        for i in 0..self.grid.heat.len() {
+            let added = self.grid.heat[i];
+            if added != 0.0 {
+                let cell = &mut self.grid.next_frame[i];
+                if added != 0.0 {
+                    let cell = &mut self.grid.next_frame[i];
+                    cell.temp = (cell.temp + added).min(cfg.max_temp);
+                }
+
+                let cell = &mut self.grid.next_frame[i];
+                if cell.element_type == ElementType::Fire {
+                    continue;
+                }
+
+                cell.temp = cfg.ambient_temp + (cell.temp - cfg.ambient_temp) * cfg.cooling_factor;
+
+                match cell.element_type {
+                    ElementType::Oil if cell.temp >= cfg.ignition_temp => {
+                        *cell = Cell {
+                            element_type: ElementType::Fire,
+                            color: ElementType::Fire.color(),
+                            vel_y: 0.0,
+                            temp: cfg.fire_spawn_temp,
+                        };
+                    }
+                    ElementType::Water if cell.temp >= cfg.water_evap_temp => {
+                        *cell = Cell {
+                            element_type: ElementType::Steam,
+                            color: ElementType::Steam.color(),
+                            vel_y: 0.0,
+                            temp: cfg.steam_temp,
+                        };
+                    }
+                    ElementType::Steam if cell.temp <= cfg.steam_condense_temp => {
+                        *cell = Cell {
+                            element_type: ElementType::Water,
+                            color: ElementType::Water.color(),
+                            vel_y: 0.0,
+                            temp: cfg.ambient_temp,
+                        };
+                    }
+                    _ => {}
+                }
+            }
+
+            self.grid.heat.fill(0.0);
+        }
     }
 }
