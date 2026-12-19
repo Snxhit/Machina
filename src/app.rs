@@ -1,12 +1,14 @@
 use std::sync::Arc;
 use pixels::{Pixels, SurfaceTexture};
-use winit::{application::ApplicationHandler, event::{MouseButton, WindowEvent}, event_loop::{self, ActiveEventLoop}, window::{self, Window}};
+use winit::{application::ApplicationHandler, event::{MouseButton, WindowEvent}, event_loop::{self, ActiveEventLoop}, keyboard::{KeyCode, PhysicalKey::{self, Code}}, window::{self, Window}};
 
 use crate::{sim::{element::ElementType, sim::{self, Simulation}}, ui::{UiHit, hit_test, is_over_ui, layout, menu_rect}};
 use crate::ui::{UIState, render_ui};
 
 const SIM_W: usize = 320;
 const SIM_H: usize = 180;
+const MIN_BRUSH: u32 = 1;
+const MAX_BRUSH: u32 = 7;
 
 pub struct App {
     window: Option<Arc<Window>>,
@@ -17,6 +19,7 @@ pub struct App {
     current_tool: crate::sim::element::ElementType,
     brush_menu_open: bool,
     hover: UiHit,
+    brush_size: u32,
 }
 
 impl App {
@@ -30,6 +33,7 @@ impl App {
             current_tool: ElementType::Sand,
             brush_menu_open: false,
             hover: UiHit::None,
+            brush_size: 1,
         }
     }
 
@@ -80,7 +84,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event: key_event, ..} => {
                 if key_event.state.is_pressed() {
                     match key_event.physical_key {
-                        winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::KeyP) => {
+                        Code(KeyCode::KeyP) => {
                             use crate::sim::element::ElementType;
                             self.current_tool = match self.current_tool {
                                 ElementType::Sand => {
@@ -101,11 +105,18 @@ impl ApplicationHandler for App {
                             };
                         },
 
-                        winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Space) => {
+                        Code(KeyCode::Space) => {
                             if let Some(x) = self.sim.as_mut() {
                                 x.paused = !x.paused;
                             };
                         },
+
+                        Code(KeyCode::BracketLeft) => {
+                            self.brush_size = self.brush_size.saturating_sub(2).max(MIN_BRUSH);
+                        }
+                        Code(KeyCode::BracketRight) => {
+                            self.brush_size = (self.brush_size + 2).min(MAX_BRUSH);
+                        }
 
                         _ => {},
                     }
@@ -131,6 +142,14 @@ impl ApplicationHandler for App {
                     UiHit::Brush(b) => {
                         self.current_tool = b;
                         self.brush_menu_open = false;
+                    }
+
+                    UiHit::SizeDown => {
+                        self.brush_size = self.brush_size.saturating_sub(2).max(MIN_BRUSH);
+                    }
+
+                    UiHit::SizeUp => {
+                        self.brush_size = (self.brush_size + 2).min(MAX_BRUSH);
                     }
 
                     UiHit::None => {
@@ -164,7 +183,7 @@ impl ApplicationHandler for App {
                     if self.is_left_clicked {
                         if let Some((x, y)) = paint_pos {
                             if !is_over_ui(y, SIM_H) && (!self.brush_menu_open || !menu_rect(&l).contains(x, y)) {
-                                sim.spawn_brush(x as u32, y as u32, 1, self.current_tool);
+                                sim.spawn_brush(x as u32, y as u32, self.brush_size, self.current_tool);
                             }
                         }
                     }
@@ -181,6 +200,7 @@ impl ApplicationHandler for App {
                         brush_menu_open: self.brush_menu_open,
                         selected_brush: self.current_tool,
                         hover: self.hover,
+                        brush_size: self.brush_size,
                     };
 
                     render_ui(frame, sim.grid.width as usize, sim.grid.height as usize, &state);

@@ -40,16 +40,27 @@ impl Rect {
 pub enum UiHit {
     ToolButton,
     Brush(ElementType),
+    SizeUp,
+    SizeDown,
     None,
 }
 
 pub struct UiLayout {
     pub tool: Rect,
+    pub size_down: Rect,
+    pub size_label: Rect,
+    pub size_up: Rect,
     pub title_x: usize,
 }
 
 pub fn layout(width: usize) -> UiLayout {
-    UiLayout { tool: Rect::new(2, 1, 64, 10), title_x: width.saturating_sub(7 * CHAR_W) / 2 }
+    UiLayout {
+        tool: Rect::new(2, 1, 64, 10),
+        size_down: Rect::new(68, 1, 12, 10),
+        size_label: Rect::new(82, 1, 18, 10),
+        size_up: Rect::new(102, 1, 12, 10),
+        title_x: width.saturating_sub(7 * CHAR_W) / 2
+    }
 }
 
 pub fn menu_rect(l: &UiLayout) -> Rect {
@@ -83,6 +94,14 @@ pub fn hit_test(l: &UiLayout, x: usize, y: usize, menu_open: bool) -> UiHit {
         return UiHit::ToolButton;
     }
 
+    if l.size_down.contains(x, y) {
+        return UiHit::SizeDown;
+    }
+
+    if l.size_up.contains(x, y) {
+        return UiHit::SizeUp;
+    }
+
     UiHit::None
 }
 
@@ -93,6 +112,7 @@ pub struct UIState {
     pub selected_brush: ElementType,
     pub brush_menu_open: bool,
     pub hover: UiHit,
+    pub brush_size: u32,
 }
 
 pub fn is_over_ui(y: usize, height: usize) -> bool {
@@ -114,6 +134,14 @@ pub fn render_ui(frame: &mut [u8], width: usize, height: usize, state: &UIState)
     draw_button(frame, width, height, l.tool, state.brush_color, state.hover == UiHit::ToolButton, state.brush_menu_open);
     draw_text(frame, width, height, l.tool.x + 8, l.tool.y + 1, state.selected_brush.label(), [240, 240, 240, 255]);
     draw_text(frame, width, height, l.tool.x + l.tool.w - 8, l.tool.y + 1, "v", [200, 200, 200, 255]);
+
+    draw_button(frame, width, height, l.size_down, [0, 0, 0, 0], state.hover == UiHit::SizeDown, false);
+    draw_centered_text(frame, width, height, l.size_down, "-", [240, 240, 240, 255]);
+
+    draw_centered_text(frame, width, height, l.size_down, &format!("{:02}", state.brush_size), [230, 230, 230, 255]);
+
+    draw_button(frame, width, height, l.size_up, [0, 0, 0, 0], state.hover == UiHit::SizeUp, false);
+    draw_centered_text(frame, width, height, l.size_up, "+", [240, 240, 240, 255]);
 
     // heading at top
     draw_text(frame, width, height, l.title_x, 2, "Machina", [220, 220, 220, 255]);
@@ -212,4 +240,10 @@ fn draw_text(frame: &mut [u8], width: usize, height: usize, x: usize, y: usize, 
         }
         cursor_x += 8;
     }
+}
+
+fn draw_centered_text(frame: &mut [u8], width: usize, height: usize, r: Rect, text: &str, color: [u8; 4]) {
+    let tw = text.chars().count() * CHAR_W;
+    let x = r.x + r.w.saturating_sub(tw) / 2;
+    draw_text(frame, width, height, x, r.y, text, color);
 }
