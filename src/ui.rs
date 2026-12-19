@@ -215,6 +215,32 @@ fn draw_button(frame: &mut [u8], width: usize, height: usize, r: Rect, accent: [
     }
 }
 
+fn draw_pause_icon(frame: &mut [u8], width: usize, height: usize, r: Rect, color: [u8; 4]) {
+    let x0 = r.x + r.w / 2 - 3;
+    let y0 = r.y + 3;
+    for y in y0..(y0 + 5) {
+        set_pixel(frame, width, height, x0, y, color);
+        set_pixel(frame, width, height, x0 + 1, y, color);
+        set_pixel(frame, width, height, x0 + 4, y, color);
+        set_pixel(frame, width, height, x0 + 5, y, color);
+    }
+}
+
+fn draw_play_icon(frame: &mut [u8], width: usize, height: usize, r: Rect, color: [u8; 4]) {
+    let x0 = r.x + r.w / 2 - 2;
+    let y0 = r.y + 3;
+    for row in 0..5usize {
+        let cols = match row {
+            0 | 4 => 1,
+            1 | 3 => 3,
+            _ => 4,
+        };
+        for col in 0..cols {
+            set_pixel(frame, width, height, x0 + col, y0 + row, color);
+        }
+    }
+}
+
 #[inline(always)]
 fn set_pixel(frame: &mut [u8], width: usize, height: usize, x: usize, y: usize, color: [u8; 4]) {
     if x >= width || y >= height {
