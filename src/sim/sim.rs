@@ -154,8 +154,11 @@ impl Simulation {
         let width = self.grid.width;
         let height = self.grid.height;
 
+        for cell in self.grid.next_frame.iter_mut() {
+            *cell = Cell::empty();
+        }
+
         for y in (0..height).rev() {
-            if self.paused { break; }
             let left_to_right = y % 2 == 0;
             for i in 0..width {
                 let x = if left_to_right { i } else { width - 1 - i };
