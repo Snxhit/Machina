@@ -42,8 +42,7 @@ pub enum UiHit {
     Brush(ElementType),
     SizeUp,
     SizeDown,
-    Pause,
-    Play,
+    PausePlay,
     None,
 }
 
@@ -52,8 +51,7 @@ pub struct UiLayout {
     pub size_down: Rect,
     pub size_label: Rect,
     pub size_up: Rect,
-    pub pause: Rect,
-    pub play: Rect,
+    pub pause_play: Rect,
     pub title_x: usize,
 }
 
@@ -63,8 +61,7 @@ pub fn layout(width: usize) -> UiLayout {
         size_down: Rect::new(68, 1, 12, 10),
         size_label: Rect::new(82, 1, 18, 10),
         size_up: Rect::new(102, 1, 12, 10),
-        pause: Rect::new(width.saturating_sub(84), 1, 40, 10),
-        play: Rect::new(width.saturating_sub(42), 1, 40, 10),
+        pause_play: Rect::new(width.saturating_sub(14), 1, 12, 10),
         title_x: width.saturating_sub(7 * CHAR_W) / 2
     }
 }
@@ -108,12 +105,8 @@ pub fn hit_test(l: &UiLayout, x: usize, y: usize, menu_open: bool) -> UiHit {
         return UiHit::SizeUp;
     }
 
-    if l.pause.contains(x, y) {
-        return UiHit::Pause;
-    }
-
-    if l.pause.contains(x, y) {
-        return UiHit::Play;
+    if l.pause_play.contains(x, y) {
+        return UiHit::PausePlay;
     }
 
     UiHit::None
@@ -162,11 +155,19 @@ pub fn render_ui(frame: &mut [u8], width: usize, height: usize, state: &UIState)
     draw_text(frame, width, height, l.title_x, 2, "Machina", [220, 220, 220, 255]);
 
     // time control buttons
-    draw_button(frame, width, height, l.pause, [200, 200, 200, 255], state.hover == UiHit::Pause, state.is_paused);
-    draw_centered_text(frame, width, height, l.pause, "PAUSE", [240, 240, 240, 255]);
+    let (accent, icon_color) = if state.is_paused {
+        ([80, 200, 120, 255], [240, 240, 240, 255])
+    } else {
+        ([200, 200, 200, 255], [240, 240, 240, 255])
+    };
 
-    draw_button(frame, width, height, l.play, [80, 200, 120, 255], state.hover == UiHit::Play, !state.is_paused);
-    draw_centered_text(frame, width, height, l.play, "PLAY", [240, 240, 240, 255]);
+    draw_button(frame, width, height, l.pause_play, accent, state.hover == UiHit::PausePlay, state.is_paused);
+
+    if state.is_paused {
+        draw_play_icon(frame, width, height, l.pause_play, icon_color);
+    } else {
+        draw_pause_icon(frame, width, height, l.pause_play, icon_color);
+    }
 
     // debug at bottom
     let debug_text = format!("TIME: {:.2} | FPS: {:.2}", state.debug.elapsed_secs, state.debug.fps); 
