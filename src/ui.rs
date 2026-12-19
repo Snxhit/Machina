@@ -135,10 +135,11 @@ pub fn render_ui(frame: &mut [u8], width: usize, height: usize, state: &UIState)
     draw_text(frame, width, height, l.tool.x + 8, l.tool.y + 1, state.selected_brush.label(), [240, 240, 240, 255]);
     draw_text(frame, width, height, l.tool.x + l.tool.w - 8, l.tool.y + 1, "v", [200, 200, 200, 255]);
 
+    // size controls and label
     draw_button(frame, width, height, l.size_down, [0, 0, 0, 0], state.hover == UiHit::SizeDown, false);
     draw_centered_text(frame, width, height, l.size_down, "-", [240, 240, 240, 255]);
 
-    draw_centered_text(frame, width, height, l.size_down, &format!("{:02}", state.brush_size), [230, 230, 230, 255]);
+    draw_centered_text(frame, width, height, l.size_label, &format!("{:02}", state.brush_size), [230, 230, 230, 255]);
 
     draw_button(frame, width, height, l.size_up, [0, 0, 0, 0], state.hover == UiHit::SizeUp, false);
     draw_centered_text(frame, width, height, l.size_up, "+", [240, 240, 240, 255]);
