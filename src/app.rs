@@ -1,9 +1,12 @@
 use std::sync::Arc;
 use pixels::{Pixels, SurfaceTexture};
-use winit::{application::ApplicationHandler, event::WindowEvent, event_loop::{self, ActiveEventLoop}, window::{self, Window}};
+use winit::{application::ApplicationHandler, event::{MouseButton, WindowEvent}, event_loop::{self, ActiveEventLoop}, window::{self, Window}};
 
-use crate::sim::{element::ElementType, sim::{self, Simulation}};
+use crate::{sim::{element::ElementType, sim::{self, Simulation}}, ui::{UiHit, hit_test, is_over_ui, layout, menu_rect}};
 use crate::ui::{UIState, render_ui};
+
+const SIM_W: usize = 320;
+const SIM_H: usize = 180;
 
 pub struct App {
     window: Option<Arc<Window>>,
@@ -12,6 +15,8 @@ pub struct App {
     mouse_pos: (f32, f32),
     is_left_clicked: bool,
     current_tool: crate::sim::element::ElementType,
+    brush_menu_open: bool,
+    hover: UiHit,
 }
 
 impl App {
@@ -22,7 +27,20 @@ impl App {
             pixels: None,
             mouse_pos: (0.0, 0.0),
             is_left_clicked: false,
-            current_tool: crate::sim::element::ElementType::Sand,
+            current_tool: ElementType::Sand,
+            brush_menu_open: false,
+            hover: UiHit::None,
+        }
+    }
+
+    fn buffer_pos(&self) -> Option<(usize, usize)> {
+        self.pixels.as_ref()?.window_pos_to_pixel(self.mouse_pos).ok()
+    }
+
+    fn ui_hit(&self) -> UiHit {
+        match self.buffer_pos() {
+            Some((x, y)) => hit_test(&layout(SIM_W), x, y, self.brush_menu_open),
+            None => UiHit::None,
         }
     }
 }
@@ -94,12 +112,42 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                if button == winit::event::MouseButton::Left {
-                    self.is_left_clicked = state.is_pressed();
+                if button != MouseButton::Left {
+                    return;
                 }
+                if !state.is_pressed() {
+                    self.is_left_clicked = false;
+                    return;
+                }
+
+                let hit = self.ui_hit();
+                let mut paint = false;
+
+                match hit {
+                    UiHit::ToolButton => {
+                        self.brush_menu_open = !self.brush_menu_open;
+                    }
+
+                    UiHit::Brush(b) => {
+                        self.current_tool = b;
+                        self.brush_menu_open = false;
+                    }
+
+                    UiHit::None => {
+                        if self.brush_menu_open {
+                            self.brush_menu_open = false;
+                        } else {
+                            paint = self.buffer_pos().map(|(_, y)| !is_over_ui(y, SIM_H)).unwrap_or(false);
+                        }
+                    }
+                }
+
+                self.is_left_clicked = paint;
+                self.hover = self.ui_hit();
             }
             WindowEvent::CursorMoved { position , ..} => {
                 self.mouse_pos = (position.x as f32, position.y as f32);
+                self.hover = self.ui_hit()
             }
             WindowEvent::Resized(physical_size) => {
                 if let Some(pixels) = &mut self.pixels {
@@ -107,18 +155,18 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::RedrawRequested => {
+                let paint_pos = self.buffer_pos();               
+
                 if let (Some(window), Some(sim), Some(pixels)) = (&self.window, &mut self.sim, &mut self.pixels) {
 
+                    let l = layout(SIM_W);
+
                     if self.is_left_clicked {
-                        let window_size = window.inner_size();
-
-                        let scale_x = sim.grid.width as f32 / window_size.width as f32;
-                        let scale_y = sim.grid.height as f32 / window_size.height as f32;
-
-                        let sim_x = (self.mouse_pos.0 * scale_x) as u32;
-                        let sim_y = (self.mouse_pos.1 * scale_y) as u32;
-
-                        sim.spawn_pixel(sim_x, sim_y, self.current_tool);
+                        if let Some((x, y)) = paint_pos {
+                            if !is_over_ui(y, SIM_H) && (!self.brush_menu_open || !menu_rect(&l).contains(x, y)) {
+                                sim.spawn_brush(x as u32, y as u32, 1, self.current_tool);
+                            }
+                        }
                     }
 
                     sim.step();
@@ -130,9 +178,9 @@ impl ApplicationHandler for App {
                         brush_color: [100, 100, 100, 255],
                         is_paused: sim.paused,
                         debug: sim.debug,
-                        brush_menu_open: false,
-                        selected_brush: ElementType::Empty,
-                        hover: crate::ui::UiHit::None,
+                        brush_menu_open: self.brush_menu_open,
+                        selected_brush: self.current_tool,
+                        hover: self.hover,
                     };
 
                     render_ui(frame, sim.grid.width as usize, sim.grid.height as usize, &state);
