@@ -152,6 +152,20 @@ impl ApplicationHandler for App {
                         self.brush_size = (self.brush_size + 2).min(MAX_BRUSH);
                     }
 
+                    UiHit::Pause => {
+                        if let Some(sim) = self.sim.as_mut() {
+                            sim.paused = true;
+                        }
+                        self.brush_menu_open = false;
+                    }
+
+                    UiHit::Play => {
+                        if let Some(sim) = self.sim.as_mut() {
+                            sim.paused = false;
+                        }
+                        self.brush_menu_open = false;
+                    }
+
                     UiHit::None => {
                         if self.brush_menu_open {
                             self.brush_menu_open = false;
