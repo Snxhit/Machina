@@ -200,6 +200,7 @@ impl Simulation {
     pub fn tick(&mut self) {
         let width = self.grid.width;
         let height = self.grid.height;
+        let cfg = self.heat;
 
         for cell in self.grid.next_frame.iter_mut() {
             *cell = Cell::empty();
@@ -365,77 +366,55 @@ impl Simulation {
                     }
 
                     ElementType::Fire => {
-                        let mut temp = cell.temp;
-                        if temp <= 25.0 {
+                        let temp = cell.temp - cfg.fire_cool_rate;
+                        if temp <= cfg.fire_min_temp {
                             self.grid.next_frame[current_idx] = Cell::empty();
                             continue;
                         }
 
-                        // radiates 4.0 first for each neighbour
-                        // each neighbour absorbs a % of radiation
-                        temp -= FIRE_RADIATE;
                         let mut new_cell = cell;
-                        new_cell.temp = temp;
+                        new_cell.temp = temp.min(cfg.max_temp);
 
                         let neighbours = [
-                            (Some(x), y.checked_sub(1)), //up
-                            (Some(x + 1), Some(y)), //right
-                            (Some(x), Some(y + 1)), // down
-                            (x.checked_sub(1), Some(y)), //left
+                            (Some(x), y.checked_sub(1)),
+                            (x.checked_add(1).filter(|&v| v < width), Some(y)),
+                            (Some(x), if y + 1 < height { Some(y + 1) } else { None }),
+                            (x.checked_sub(1), Some(y)),
                         ];
 
                         for (nx, ny) in neighbours {
-                            let Some(nx) = nx else { continue; };
-                            let Some(ny) = ny else { continue; };
-                            if nx >= width || ny >= height { continue; };
-
+                            let (Some(nx), Some(ny)) = (nx, ny) else { continue; };
                             let n_idx = self.grid.get_index(nx, ny);
                             let n_type = self.grid.current_frame[n_idx].element_type;
-                            let heat_coeff = HEAT_ABS_INDEX[n_type as usize];
-                            let gain = heat_coeff;
-
-                            self.grid.next_frame[n_idx].temp += gain;
-
-                            //todo: water -> steam logic at 100.0
+                            self.grid.heat[n_idx] += (cfg.fire_radiation / 4.0) * cfg.absorption(n_type);
                         }
 
                         let mut moved = false;
-                        if y > 0 {
+                        if let Some(up_y) = y.checked_sub(1) {
                             self.rng_state ^= self.rng_state << 13;
                             self.rng_state ^= self.rng_state >> 7;
                             self.rng_state ^= self.rng_state << 17;
 
                             let choice = self.rng_state % 3;
+                            let left = x.checked_sub(1);
+                            let right = x.checked_add(1).filter(|&v| v < width);
 
-                            match choice {
-                                0 => {
-                                    let target_idx = self.grid.get_index(x, y - 1);
-                                    if self.grid.current_frame[target_idx].element_type == ElementType::Empty {
-                                        self.grid.next_frame[current_idx] = Cell::empty();
-                                        self.grid.next_frame[target_idx] = new_cell;
-                                        moved = true;
-                                    } 
-                                },
-                                1 => {
-                                    if self.grid.current_frame[self.grid.get_index(x - 1, y - 1)].element_type == ElementType::Empty
-                                        && self.grid.current_frame[self.grid.get_index(x - 1, y)].element_type == ElementType::Empty {
-                                        self.grid.next_frame[current_idx] = Cell::empty();
-                                        let target_idx = self.grid.get_index(x - 1, y - 1);
-                                        self.grid.next_frame[target_idx] = new_cell;
-                                        moved = true;
-                                    } 
-                                },
-                                _ => {
-                                    if self.grid.current_frame[self.grid.get_index(x + 1, y - 1)].element_type == ElementType::Empty
-                                        && self.grid.current_frame[self.grid.get_index(x + 1, y)].element_type == ElementType::Empty {
-                                        self.grid.next_frame[current_idx] = Cell::empty();
-                                        let target_idx = self.grid.get_index(x + 1, y - 1);
-                                        self.grid.next_frame[target_idx] = new_cell;
-                                        moved = true;
-                                    } 
-                                },
+                            let target = match choice {
+                                0 => Some((x, up_y)),
+                                1 => left.map(|nx| (nx, up_y)),
+                                _ => right.map(|nx| (nx, up_y)),
                             };
-                       }
+
+
+                            if let Some((tx, ty)) = target {
+                                let target_idx = self.grid.get_index(tx, ty);
+                                if self.grid.current_frame[target_idx].element_type == ElementType::Empty && self.grid.next_frame[target_idx].element_type == ElementType::Empty {
+                                    self.grid.next_frame[current_idx] = Cell::empty();
+                                    self.grid.next_frame[target_idx] = new_cell;
+                                    moved = true;
+                                }
+                            }
+                        }
 
                         if !moved {
                             self.grid.next_frame[current_idx] = new_cell;
@@ -455,6 +434,7 @@ impl Simulation {
             }
         }
 
+        self.apply_heat();
         self.grid.swap_buffers();
     }
 
@@ -465,48 +445,45 @@ impl Simulation {
             let added = self.grid.heat[i];
             if added != 0.0 {
                 let cell = &mut self.grid.next_frame[i];
-                if added != 0.0 {
-                    let cell = &mut self.grid.next_frame[i];
-                    cell.temp = (cell.temp + added).min(cfg.max_temp);
-                }
-
-                let cell = &mut self.grid.next_frame[i];
-                if cell.element_type == ElementType::Fire {
-                    continue;
-                }
-
-                cell.temp = cfg.ambient_temp + (cell.temp - cfg.ambient_temp) * cfg.cooling_factor;
-
-                match cell.element_type {
-                    ElementType::Oil if cell.temp >= cfg.ignition_temp => {
-                        *cell = Cell {
-                            element_type: ElementType::Fire,
-                            color: ElementType::Fire.color(),
-                            vel_y: 0.0,
-                            temp: cfg.fire_spawn_temp,
-                        };
-                    }
-                    ElementType::Water if cell.temp >= cfg.water_evap_temp => {
-                        *cell = Cell {
-                            element_type: ElementType::Steam,
-                            color: ElementType::Steam.color(),
-                            vel_y: 0.0,
-                            temp: cfg.steam_temp,
-                        };
-                    }
-                    ElementType::Steam if cell.temp <= cfg.steam_condense_temp => {
-                        *cell = Cell {
-                            element_type: ElementType::Water,
-                            color: ElementType::Water.color(),
-                            vel_y: 0.0,
-                            temp: cfg.ambient_temp,
-                        };
-                    }
-                    _ => {}
-                }
+                cell.temp = (cell.temp + added).min(cfg.max_temp);
             }
 
-            self.grid.heat.fill(0.0);
+            let cell = &mut self.grid.next_frame[i];
+            if cell.element_type == ElementType::Fire {
+                continue;
+            }
+
+            cell.temp = cfg.ambient_temp + (cell.temp - cfg.ambient_temp) * cfg.cooling_factor;
+
+            match cell.element_type {
+                ElementType::Oil if cell.temp >= cfg.ignition_temp => {
+                    *cell = Cell {
+                        element_type: ElementType::Fire,
+                        color: ElementType::Fire.color(),
+                        vel_y: 0.0,
+                        temp: cfg.fire_spawn_temp,
+                    };
+                }
+                ElementType::Water if cell.temp >= cfg.water_evap_temp => {
+                    *cell = Cell {
+                        element_type: ElementType::Steam,
+                        color: ElementType::Steam.color(),
+                        vel_y: 0.0,
+                        temp: cfg.steam_temp,
+                    };
+                }
+                ElementType::Steam if cell.temp <= cfg.steam_condense_temp => {
+                    *cell = Cell {
+                        element_type: ElementType::Water,
+                        color: ElementType::Water.color(),
+                        vel_y: 0.0,
+                        temp: cfg.ambient_temp,
+                    };
+                }
+                _ => {}
+            }
         }
+
+        self.grid.heat.fill(0.0);
     }
 }
