@@ -1,22 +1,19 @@
 use std::time::{Duration, Instant};
 
+use pixels::wgpu::Buffer;
+
 use super::element::{Cell, ElementType};
 use super::grid::WorldGrid;
 
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 const MAX_STEPS_PER_FRAME: u32 = 5;
-const HEAT_ABS_INDEX: [f32; 7] = [0.0, 0.3, 0.9, 0.0, 0.5, 0.0, 0.3];
-const FIRE_RADIATE: f32 = 4.0;
 
 #[derive(Clone, Copy)]
 pub struct HeatConfig {
     pub ambient_temp: f32,
     pub max_temp: f32,
-    pub fire_spawn_temp: f32,
-    pub fire_min_temp: f32,
-    pub fire_cool_rate: f32,
-    pub fire_radiation: f32,
-    pub ignition_temp: f32,
+    pub heat_brush_temp: f32,
+    pub heat_diffusion: f32,
     pub water_evap_temp: f32,
     pub steam_temp: f32,
     pub steam_condense_temp: f32,
@@ -28,11 +25,8 @@ impl Default for HeatConfig {
         Self {
             ambient_temp: 25.0,
             max_temp: 1000.0,
-            fire_spawn_temp: 900.0,
-            fire_min_temp: 40.0,
-            fire_cool_rate: 20.0,
-            fire_radiation: 24.0,
-            ignition_temp: 100.0,
+            heat_brush_temp: 900.0,
+            heat_diffusion: 0.12,
             water_evap_temp: 100.0,
             steam_temp: 180.0,
             steam_condense_temp: 50.0,
@@ -50,7 +44,7 @@ impl HeatConfig {
             ElementType::Water => 0.9,
             ElementType::Steam => 0.1,
             ElementType::Wall => 0.25,
-            ElementType::Fire => 0.5,
+            ElementType::Heat => 0.0,
             ElementType::Oil => 0.8,
         }
     }
@@ -106,9 +100,21 @@ impl Simulation {
     }
 
     pub fn update_raw_buffer(&mut self) {
+        let ambient = self.heat.ambient_temp;
+        let max = self.heat.max_temp;
+
         for (i, cell) in self.grid.current_frame.iter().enumerate() {
             let buffer_idx = i * 4;
-            self.raw_output_buffer[buffer_idx..buffer_idx + 4].copy_from_slice(&cell.color);
+            let heat = ((cell.temp - ambient) / (max - ambient)).clamp(0.0, 1.0) * 0.75;
+            let base = cell.color;
+
+            let blend = |from: u8, to: u8| -> u8 {
+                (from as f32 * (1.0 - heat) + to as f32 * heat) as u8
+            };
+
+            let color = [blend(base[0], 255), blend(base[1], 96), blend(base[2], 16), base[3]];
+
+            self.raw_output_buffer[buffer_idx..buffer_idx + 4].copy_from_slice(&color);
         }
     }
 
@@ -116,18 +122,21 @@ impl Simulation {
         if x < self.grid.width && y < self.grid.height {
             let idx = self.grid.get_index(x, y);
 
-            if element == ElementType::Empty || self.grid.current_frame[idx].element_type == ElementType::Empty {
-                let color = element.color();
+            if element == ElementType::Heat {
+                let cell = &mut self.grid.current_frame[idx];
+                self.grid.next_frame[idx] = *cell;
+                return;
+            }
 
+            if element == ElementType::Empty || self.grid.current_frame[idx].element_type == ElementType::Empty {
                 let temp = match element {
-                    ElementType::Fire => self.heat.fire_spawn_temp,
                     ElementType::Steam => self.heat.steam_temp,
                     _ => self.heat.ambient_temp,
                 };
 
                 let cell = Cell {
                     element_type: element,
-                    color,
+                    color: element.color(),
                     vel_y: 0.0,
                     temp,
                 };
@@ -215,6 +224,23 @@ impl Simulation {
                 let current_idx = self.grid.get_index(x, y);
                 let cell = self.grid.current_frame[current_idx];
 
+                if cell.temp > cfg.ambient_temp {
+                    let spread = (cell.temp - cfg.ambient_temp) * cfg.heat_diffusion * 0.25;
+                    let neighbours = [
+                        (Some(x), y.checked_sub(1)),
+                        (x.checked_add(1).filter(|&v| v < width), Some(y)),
+                        (Some(x), if y + 1 < height { Some(y + 1) } else { None }),
+                        (x.checked_sub(1), Some(y)),
+                    ];
+
+                    for (nx, ny) in neighbours {
+                        let (Some(nx), Some(ny)) = (nx, ny) else { continue; };
+                        let n_idx = self.grid.get_index(nx, ny);
+                        let n_type = self.grid.current_frame[n_idx].element_type;
+                        self.grid.heat[n_idx] += spread * cfg.absorption(n_type);
+                    }
+                }
+
                 // maybe extrapolate all element behaviours
                 // into seperate components?
                 // cleaner that way
@@ -282,93 +308,6 @@ impl Simulation {
 
                     ElementType::Wall => {
                         self.grid.next_frame[current_idx] = cell;
-                    }
-
-                    ElementType::Fire => {
-                        let temp = cell.temp - cfg.fire_cool_rate;
-                        if temp <= cfg.fire_min_temp {
-                            self.grid.next_frame[current_idx] = Cell::empty();
-                            continue;
-                        }
-
-                        let mut new_cell = cell;
-                        new_cell.temp = temp.min(cfg.max_temp);
-
-                        let neighbours = [
-                            (Some(x), y.checked_sub(1)),
-                            (x.checked_add(1).filter(|&v| v < width), Some(y)),
-                            (Some(x), if y + 1 < height { Some(y + 1) } else { None }),
-                            (x.checked_sub(1), Some(y)),
-                        ];
-
-                        for (nx, ny) in neighbours {
-                            let (Some(nx), Some(ny)) = (nx, ny) else { continue; };
-                            let n_idx = self.grid.get_index(nx, ny);
-                            let n_type = self.grid.current_frame[n_idx].element_type;
-                            self.grid.heat[n_idx] += (cfg.fire_radiation / 4.0) * cfg.absorption(n_type);
-                        }
-
-                        let mut moved = false;
-                        if let Some(up_y) = y.checked_sub(1) {
-                            self.rng_state ^= self.rng_state << 13;
-                            self.rng_state ^= self.rng_state >> 7;
-                            self.rng_state ^= self.rng_state << 17;
-
-                            let choice = self.rng_state % 3;
-                            let left = x.checked_sub(1);
-                            let right = x.checked_add(1).filter(|&v| v < width);
-
-                            let target = match choice {
-                                0 => Some((x, up_y)),
-                                1 => left.map(|nx| (nx, up_y)),
-                                _ => right.map(|nx| (nx, up_y)),
-                            };
-
-
-                            if let Some((tx, ty)) = target {
-                                let target_idx = self.grid.get_index(tx, ty);
-                                if self.grid.current_frame[target_idx].element_type == ElementType::Empty && self.grid.next_frame[target_idx].element_type == ElementType::Empty {
-                                    self.grid.next_frame[current_idx] = Cell::empty();
-                                    self.grid.next_frame[target_idx] = new_cell;
-                                    moved = true;
-                                }
-                            }
-                        }
-
-                        if !moved {
-                            self.grid.next_frame[current_idx] = new_cell;
-                        }
-                    }
-
-                    ElementType::Steam => {
-                        let mut moved = false;
-                        if let Some(up_y) = y.checked_sub(1) {
-                            self.rng_state ^= self.rng_state << 13;
-                            self.rng_state ^= self.rng_state >> 7;
-                            self.rng_state ^= self.rng_state << 17;
-
-                            let choice = self.rng_state % 3;
-                            let left = x.checked_sub(1);
-                            let right = x.checked_add(1).filter(|&v| v < width);
-                            let target = match choice {
-                                0 => Some((x, up_y)),
-                                1 => left.map(|nx| (nx, up_y)),
-                                _ => right.map(|nx| (nx, up_y)),
-                            };
-
-                            if let Some((tx, ty)) = target {
-                                let target_idx = self.grid.get_index(tx, ty);
-                                if self.grid.current_frame[target_idx].element_type == ElementType::Empty && self.grid.next_frame[target_idx].element_type == ElementType::Empty {
-                                    self.grid.next_frame[current_idx] = Cell::empty();
-                                    self.grid.next_frame[target_idx] = cell;
-                                    moved = true;
-                                }
-                            }
-                        }
-
-                        if !moved {
-                            self.grid.next_frame[current_idx] = cell;
-                        }
                     }
 
                     ElementType::Oil => {
@@ -470,14 +409,10 @@ impl Simulation {
 
         for i in 0..self.grid.heat.len() {
             let added = self.grid.heat[i];
-            if added != 0.0 {
-                let cell = &mut self.grid.next_frame[i];
-                cell.temp = (cell.temp + added).min(cfg.max_temp);
-            }
-
             let cell = &mut self.grid.next_frame[i];
-            if cell.element_type == ElementType::Fire {
-                continue;
+
+            if added != 0.0 {
+                cell.temp = (cell.temp + added).min(cfg.max_temp);
             }
 
             let factor = if cell.element_type == ElementType::Steam {
@@ -489,14 +424,6 @@ impl Simulation {
             cell.temp = cfg.ambient_temp + (cell.temp - cfg.ambient_temp) * factor;
 
             match cell.element_type {
-                ElementType::Oil if cell.temp >= cfg.ignition_temp => {
-                    *cell = Cell {
-                        element_type: ElementType::Fire,
-                        color: ElementType::Fire.color(),
-                        vel_y: 0.0,
-                        temp: cfg.fire_spawn_temp,
-                    };
-                }
                 ElementType::Water if cell.temp >= cfg.water_evap_temp => {
                     *cell = Cell {
                         element_type: ElementType::Steam,

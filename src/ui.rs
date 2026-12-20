@@ -10,7 +10,7 @@ pub const BRUSHES: [ElementType; 6] = [
     ElementType::Sand,
     ElementType::Water,
     ElementType::Wall,
-    ElementType::Fire,
+    ElementType::Heat,
     ElementType::Oil,
     ElementType::Empty,
 ];

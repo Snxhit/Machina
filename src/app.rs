@@ -3,7 +3,7 @@ use pixels::{Pixels, SurfaceTexture};
 use winit::{application::ApplicationHandler, event::{MouseButton, WindowEvent}, event_loop::{self, ActiveEventLoop}, keyboard::{KeyCode, PhysicalKey::{self, Code}}, window::{self, Window}};
 
 use crate::{sim::{element::ElementType, sim::{self, Simulation}}, ui::{UiHit, hit_test, is_over_ui, layout, menu_rect}};
-use crate::ui::{UIState, render_ui};
+use crate::ui::{UIState, render_ui, BRUSHES};
 
 const FRAME_DT: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const SIM_W: usize = 320;
@@ -90,24 +90,8 @@ impl ApplicationHandler for App {
                 if key_event.state.is_pressed() {
                     match key_event.physical_key {
                         Code(KeyCode::KeyP) => {
-                            use crate::sim::element::ElementType;
-                            self.current_tool = match self.current_tool {
-                                ElementType::Sand => {
-                                    ElementType::Water
-                                },
-                                ElementType::Water => {
-                                    ElementType::Wall
-                                },
-                                ElementType::Wall => {
-                                    ElementType::Fire
-                                },
-                                ElementType::Fire => {
-                                    ElementType::Sand
-                                },
-                                _ => {
-                                    ElementType::Empty
-                                },
-                            };
+                            let current = BRUSHES.iter().position(|&b| b == self.current_tool).unwrap_or(0);
+                            self.current_tool = BRUSHES[(current + 1) % BRUSHES.len()];
                         },
 
                         Code(KeyCode::Space) => {

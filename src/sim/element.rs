@@ -5,7 +5,7 @@ pub enum ElementType {
     Water,
     Steam,
     Wall,
-    Fire,
+    Heat,
     Oil,
 }
 
@@ -17,7 +17,7 @@ impl ElementType {
             Self::Water => [14, 135, 204, 255],
             Self::Steam => [232, 239, 239, 255],
             Self::Wall => [110, 110, 110, 255],
-            Self::Fire => [247, 55, 24, 255],
+            Self::Heat => [247, 55, 24, 255],
             Self::Oil => [120, 82, 30, 255],
         }
     }
@@ -29,7 +29,7 @@ impl ElementType {
             Self::Water => "WATER",
             Self::Steam => "STEAM",
             Self::Wall => "WALL",
-            Self::Fire => "FIRE",
+            Self::Heat => "HEAT",
             Self::Oil => "OIL",
         }
     }
@@ -41,8 +41,9 @@ impl ElementType {
             2 => Some(Self::Water),
             3 => Some(Self::Steam),
             4 => Some(Self::Wall),
-            5 => Some(Self::Fire),
+            5 => None,
             6 => Some(Self::Oil),
+            7 => Some(Self::Heat),
             _ => None,
         }
     }
