@@ -30,12 +30,12 @@ impl Default for HeatConfig {
             max_temp: 1000.0,
             fire_spawn_temp: 900.0,
             fire_min_temp: 40.0,
-            fire_cool_rate: 6.0,
+            fire_cool_rate: 20.0,
             fire_radiation: 24.0,
             ignition_temp: 100.0,
             water_evap_temp: 100.0,
-            steam_temp: 110.0,
-            steam_condense_temp: 95.0,
+            steam_temp: 180.0,
+            steam_condense_temp: 50.0,
             cooling_factor: 0.96,
         }
     }
@@ -463,7 +463,13 @@ impl Simulation {
                 continue;
             }
 
-            cell.temp = cfg.ambient_temp + (cell.temp - cfg.ambient_temp) * cfg.cooling_factor;
+            let factor = if cell.element_type == ElementType::Steam {
+                0.995
+            } else {
+                cfg.cooling_factor
+            };
+
+            cell.temp = cfg.ambient_temp + (cell.temp - cfg.ambient_temp) * factor;
 
             match cell.element_type {
                 ElementType::Oil if cell.temp >= cfg.ignition_temp => {
