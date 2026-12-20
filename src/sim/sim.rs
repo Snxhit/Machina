@@ -178,6 +178,7 @@ impl Simulation {
 
         if self.paused {
             self.accumulator = 0.0;
+            self.update_raw_buffer();
             return;
         }
 
