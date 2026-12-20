@@ -223,13 +223,14 @@ impl Simulation {
                         if y + 1 < height {
                             let down_idx = self.grid.get_index(x, y + 1);
                             let below = self.grid.next_frame[down_idx];
-
+                            let below_is_liquid = below.element_type == ElementType::Water || below.element_type == ElementType::Oil;
+                            let below_was_liquid = self.grid.current_frame[down_idx].element_type == ElementType::Water || self.grid.current_frame[down_idx].element_type == ElementType::Oil;
+                            
                             if below.element_type == ElementType::Empty {
                                 self.grid.next_frame[current_idx] = Cell::empty();
                                 self.grid.next_frame[down_idx] = cell;
                                 continue;
-                            } else if below.element_type == ElementType::Water
-                                && self.grid.current_frame[down_idx].element_type == ElementType::Water {
+                            } else if below_is_liquid && below_was_liquid {
                                 self.grid.next_frame[current_idx] = below;
                                 self.grid.next_frame[down_idx] = cell;
                                 continue;
@@ -252,8 +253,13 @@ impl Simulation {
                                                 self.grid.next_frame[diag_idx] = cell;
                                                 moved = true;
                                                 break;
-                                            } else if self.grid.next_frame[diag_idx].element_type == ElementType::Water && self.grid.current_frame[diag_idx].element_type == ElementType::Water && self.grid.current_frame[down_idx].element_type == ElementType::Empty && self.grid.next_frame[down_idx].element_type == ElementType::Empty {
-                                                self.grid.next_frame[current_idx] = self.grid.current_frame[diag_idx];
+                                            } else if (self.grid.next_frame[diag_idx].element_type == ElementType::Water
+                                            || self.grid.next_frame[diag_idx].element_type == ElementType::Oil)
+                                            && (self.grid.current_frame[diag_idx].element_type == ElementType::Water
+                                            || self.grid.current_frame[diag_idx].element_type == ElementType::Oil)
+                                            && self.grid.current_frame[down_idx].element_type == ElementType::Empty
+                                            && self.grid.next_frame[down_idx].element_type == ElementType::Empty {
+                                                self.grid.next_frame[current_idx] = self.grid.next_frame[diag_idx];
                                                 self.grid.next_frame[diag_idx] = cell;
                                                 moved = true;
                                                 break;
@@ -384,8 +390,16 @@ impl Simulation {
         let current_idx = self.grid.get_index(x, y);
 
         if y + 1 < height {
-            let down_idx = self.grid.get_index(x, y + 1);
-            if self.grid.next_frame[down_idx].element_type == ElementType::Empty {
+            let down_idx = self.grid.get_index(x, y + 1);          
+            let below = self.grid.next_frame[down_idx];
+
+            if below.element_type == ElementType::Empty {
+                self.grid.next_frame[down_idx] = cell;
+                return true;
+            }
+
+            if cell.element_type == ElementType::Water && below.element_type == ElementType::Oil && self.grid.current_frame[down_idx].element_type == ElementType::Oil {
+                self.grid.next_frame[current_idx] = below;
                 self.grid.next_frame[down_idx] = cell;
                 return true;
             }
@@ -403,7 +417,10 @@ impl Simulation {
                 }
                 let diag_idx = self.grid.get_index(nx, y + 1);
                 let side_idx = self.grid.get_index(nx, y);
-                if self.grid.current_frame[diag_idx].element_type == ElementType::Empty && self.grid.current_frame[side_idx].element_type == ElementType::Empty && self.grid.current_frame[diag_idx].element_type == ElementType::Empty && self.grid.current_frame[side_idx].element_type == ElementType::Empty {
+                if self.grid.current_frame[diag_idx].element_type == ElementType::Empty
+                && self.grid.current_frame[side_idx].element_type == ElementType::Empty
+                && self.grid.next_frame[diag_idx].element_type == ElementType::Empty
+                && self.grid.next_frame[side_idx].element_type == ElementType::Empty {
                     self.grid.next_frame[diag_idx] = cell;
                     return true;
                 }
