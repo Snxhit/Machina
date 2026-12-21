@@ -259,6 +259,25 @@ impl Simulation {
                             } else if below_is_liquid && below_was_liquid {
                                 self.grid.next_frame[current_idx] = below;
                                 self.grid.next_frame[down_idx] = cell;
+
+                                let side_dirs: [i32; 2] = if (x + y) % 2 == 0 {
+                                    [-1, 1]
+                                } else {
+                                    [1, -1]
+                                };
+                                for dx in side_dirs {
+                                    let nx_i = x as i32 + dx;
+                                    if nx_i < 0 || nx_i >= width as i32 {
+                                        continue;
+                                    }
+                                    let nx = nx_i as u32;
+                                    let side_idx = self.grid.get_index(nx, y);
+                                    if self.grid.current_frame[side_idx].element_type == ElementType::Empty && self.grid.next_frame[side_idx].element_type == ElementType::Empty {
+                                        self.grid.next_frame[side_idx] = below;
+                                        self.grid.next_frame[current_idx] = Cell::empty();
+                                        break;
+                                    }
+                                }
                                 continue;
                             } else {
                                 let mut moved = false;
@@ -340,6 +359,26 @@ impl Simulation {
             if cell.element_type == ElementType::Water && below.element_type == ElementType::Oil && self.grid.current_frame[down_idx].element_type == ElementType::Oil {
                 self.grid.next_frame[current_idx] = below;
                 self.grid.next_frame[down_idx] = cell;
+
+                let side_dirs: [i32; 2] = if (x + y) % 2 == 0 {
+                    [-1, 1]
+                } else {
+                    [1, -1]
+                };
+                for dx in side_dirs {
+                    let nx_i = x as i32 + dx;
+                    if nx_i < 0 || nx_i >= width as i32 {
+                        continue;
+                    }
+                    let nx = nx_i as u32;
+                    let side_idx = self.grid.get_index(nx, y);
+                    if self.grid.current_frame[side_idx].element_type == ElementType::Empty && self.grid.next_frame[side_idx].element_type == ElementType::Empty {
+                        self.grid.next_frame[side_idx] = below;
+                        self.grid.next_frame[current_idx] = Cell::empty();
+                        break;
+                    }
+                }
+                
                 return true;
             }
 
