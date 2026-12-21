@@ -1,6 +1,6 @@
+use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
-
-use pixels::wgpu::Buffer;
 
 use super::element::{Cell, ElementType};
 use super::grid::WorldGrid;
@@ -46,6 +46,23 @@ impl HeatConfig {
             ElementType::Wall => 0.25,
             ElementType::Heat => 0.0,
             ElementType::Oil => 0.8,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneId {
+    Blank,
+    Demo1,
+    Demo2
+}
+
+impl SceneId {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Blank => "BLANK",
+            Self::Demo1 => "DEMO1",
+            Self::Demo2 => "DEMO2",
         }
     }
 }
@@ -97,6 +114,41 @@ impl Simulation {
         }
         self.update_raw_buffer();
         self.grid.next_frame.copy_from_slice(&self.grid.current_frame);
+    }
+
+    pub fn clear(&mut self) {
+        self.grid.current_frame.fill(Cell::empty());
+        self.grid.next_frame.fill(Cell::empty());
+        self.grid.heat.fill(0.0);
+        self.accumulator = 0.0;
+        self.update_raw_buffer();
+    }
+
+    pub fn load_scene(&mut self, scene: SceneId) {
+        self.clear();
+        match scene {
+            SceneId::Blank => {}
+            SceneId::Demo1 => self.gen_demo(),
+            SceneId::Demo2 => {
+                let w = self.grid.width;
+                let h = self.grid.height;
+                for x in 0..w {
+                    for y in 0..h {
+                        if y > h - 18 {
+                            self.spawn_pixel(x, y, ElementType::Wall);
+                        } else if y > h - 34 && x > 30 && x < 130 {
+                            self.spawn_pixel(x, y, ElementType::Water);
+                        } else if y > h - 34 && x >= 130 && x < 230 {
+                            self.spawn_pixel(x, y, ElementType::Oil);
+                        } else if y > h - 70 && y <= h - 34 && x > 120 && x < 170 {
+                            self.spawn_pixel(x, y, ElementType::Sand);
+                        }
+                    }
+                }
+                self.grid.next_frame.copy_from_slice(&self.grid.current_frame);
+                self.update_raw_buffer();
+            }
+        }
     }
 
     pub fn update_raw_buffer(&mut self) {

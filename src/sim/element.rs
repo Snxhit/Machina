@@ -47,6 +47,18 @@ impl ElementType {
             _ => None,
         }
     }
+
+    pub fn to_u8(self) -> u8 {
+        match self {
+            Self::Empty => 0,
+            Self::Sand => 1,
+            Self::Water => 2,
+            Self::Steam => 3,
+            Self::Wall => 4,
+            Self::Oil => 6,
+            Self::Heat => 7,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
